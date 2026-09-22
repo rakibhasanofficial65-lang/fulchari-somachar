@@ -73,7 +73,7 @@ require_once dirname(__DIR__) . "/config/config.php";
                   ফুলছড়ি সমাচার..
                 </a>
                 <a
-    href="https://www.facebook.com/profile.php?id=61593835547926"
+    href="https://www.facebook.com/profile.php?id=100089440537774"
     target="_blank"
     rel="noopener noreferrer"
     class="footer-facebook-link"
