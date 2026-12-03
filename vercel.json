@@ -8,26 +8,25 @@
   },
 
   "routes": [
-
     {
       "src": "/assets/(.*)",
       "dest": "/assets/$1"
     },
-
     {
       "src": "/uploads/(.*)",
       "dest": "/uploads/$1"
     },
-
+    {
+      "src": "/app.js",
+      "dest": "/app.js"
+    },
     {
       "src": "/api/upload",
       "dest": "/api/upload.js"
     },
-
     {
       "src": "/(.*)",
       "dest": "/api/index.php"
     }
-
   ]
 }
