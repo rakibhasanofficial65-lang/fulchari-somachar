@@ -1,42 +1,34 @@
 <?php
 
-session_start();
+require_once dirname(__DIR__) . "/includes/admin-auth.php";
 
-require_once dirname(__DIR__) . "/config/config.php";
-require_once dirname(__DIR__) . "/config/database.php";
-
-// ================= AUTH CHECK =================
-
-if (!isset($_SESSION["admin_id"])) {
-    header("Location: login.php");
-    exit;
-}
+require_admin_login();
 
 
 // ================= DASHBOARD COUNTS =================
 
 $totalNews = $pdo->query("
-    SELECT COUNT(*) 
+    SELECT COUNT(*)
     FROM news
 ")->fetchColumn();
 
 
 $publishedNews = $pdo->query("
-    SELECT COUNT(*) 
+    SELECT COUNT(*)
     FROM news
     WHERE status = 'published'
 ")->fetchColumn();
 
 
 $draftNews = $pdo->query("
-    SELECT COUNT(*) 
+    SELECT COUNT(*)
     FROM news
     WHERE status = 'draft'
 ")->fetchColumn();
 
 
 $totalCategories = $pdo->query("
-    SELECT COUNT(*) 
+    SELECT COUNT(*)
     FROM categories
 ")->fetchColumn();
 
