@@ -1,17 +1,18 @@
 <?php
 
-session_start();
-
-require_once dirname(__DIR__) . "/config/config.php";
-require_once dirname(__DIR__) . "/config/database.php";
+require_once dirname(__DIR__) . "/includes/admin-auth.php";
 require_once dirname(__DIR__) . "/includes/functions.php";
 
+
 if (isset($_SESSION["admin_id"])) {
+
     header("Location: " . SITE_URL . "/admin/index.php");
     exit;
 }
 
+
 $error = "";
+
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
@@ -37,13 +38,88 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
+
             if ($user && password_verify($password, $user["password"])) {
+
+                /*
+                |--------------------------------------------------------------------------
+                | CREATE PERSISTENT TOKEN
+                |--------------------------------------------------------------------------
+                */
+
+                $selector = bin2hex(random_bytes(12));
+                $validator = bin2hex(random_bytes(32));
+
+                $tokenHash = hash("sha256", $validator);
+
+                $expires = time() + (
+                    ADMIN_REMEMBER_DAYS * 24 * 60 * 60
+                );
+
+                $expiryDate = date("Y-m-d H:i:s", $expires);
+
+
+                /*
+                |--------------------------------------------------------------------------
+                | REMOVE EXPIRED TOKENS
+                |--------------------------------------------------------------------------
+                */
+
+                $pdo->exec("
+                    DELETE FROM admin_remember_tokens
+                    WHERE expires_at < NOW()
+                ");
+
+
+                /*
+                |--------------------------------------------------------------------------
+                | SAVE TOKEN HASH
+                |--------------------------------------------------------------------------
+                */
+
+                $insert = $pdo->prepare("
+                    INSERT INTO admin_remember_tokens
+                    (
+                        user_id,
+                        selector,
+                        token_hash,
+                        expires_at
+                    )
+                    VALUES (?, ?, ?, ?)
+                ");
+
+                $insert->execute([
+                    $user["id"],
+                    $selector,
+                    $tokenHash,
+                    $expiryDate
+                ]);
+
+
+                /*
+                |--------------------------------------------------------------------------
+                | START ADMIN SESSION
+                |--------------------------------------------------------------------------
+                */
 
                 session_regenerate_id(true);
 
                 $_SESSION["admin_id"] = $user["id"];
                 $_SESSION["admin_name"] = $user["name"];
                 $_SESSION["admin_username"] = $user["username"];
+
+
+                /*
+                |--------------------------------------------------------------------------
+                | SAVE PERSISTENT COOKIE
+                |--------------------------------------------------------------------------
+                */
+
+                admin_set_remember_cookie(
+                    $selector . "." . $validator,
+                    $expires
+                );
+
 
                 header("Location: " . SITE_URL . "/admin/index.php");
                 exit;
@@ -55,14 +131,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         } catch (PDOException $e) {
 
-            $error = "Database connection error।";
+            error_log("Admin login error: " . $e->getMessage());
+
+            $error = "Login সম্পন্ন হয়নি। Database অথবা Login Settings পরীক্ষা করুন।";
         }
     }
 }
 
 ?>
+
 <!DOCTYPE html>
 <html lang="bn">
+
 <head>
 
     <meta charset="UTF-8">
@@ -172,4 +252,5 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     </div>
 
 </body>
+
 </html>
