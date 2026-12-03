@@ -27,14 +27,14 @@ if (!function_exists("e")) {
     }
 }
 
-function fs_is_https_url(string $url): bool
+function edit_is_https_url(string $url): bool
 {
     return $url !== ""
         && filter_var($url, FILTER_VALIDATE_URL)
         && strtolower((string)parse_url($url, PHP_URL_SCHEME)) === "https";
 }
 
-function fs_is_blob_url(string $url): bool
+function edit_is_blob_url(string $url): bool
 {
     return (bool)preg_match(
         '#^https://[a-z0-9-]+\.public\.blob\.vercel-storage\.com/.+$#i',
@@ -42,20 +42,26 @@ function fs_is_blob_url(string $url): bool
     );
 }
 
-$error = "";
-$success = "";
+$newsId = filter_input(INPUT_GET, "id", FILTER_VALIDATE_INT);
 
-$title = "";
-$headline = "";
-$category_id = 0;
-$imageUrl = "";
-$content = "";
-$reporter = "";
-$status = "draft";
-$newsType = "standard";
-$isSpecial = 0;
-$videoUrl = "";
-$sourceUrl = "";
+if (!$newsId || $newsId <= 0) {
+    header("Location: " . SITE_URL . "/admin/news-list.php");
+    exit;
+}
+
+$newsStmt = $pdo->prepare("
+    SELECT *
+    FROM news
+    WHERE id = ?
+    LIMIT 1
+");
+$newsStmt->execute([$newsId]);
+$news = $newsStmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$news) {
+    http_response_code(404);
+    exit("সংবাদ পাওয়া যায়নি।");
+}
 
 $categoryStmt = $pdo->query("
     SELECT id, name
@@ -63,6 +69,24 @@ $categoryStmt = $pdo->query("
     ORDER BY id ASC
 ");
 $categories = $categoryStmt->fetchAll(PDO::FETCH_ASSOC);
+
+$error = "";
+$success = "";
+
+$title = (string)($news["title"] ?? "");
+$headline = (string)($news["headline"] ?? "");
+$category_id = (int)$news["category_id"];
+$content = (string)($news["content"] ?? "");
+$reporter = (string)($news["reporter"] ?? "");
+$status = (string)($news["status"] ?? "draft");
+
+$newsType = (string)($news["news_type"] ?? "standard");
+$isSpecial = (int)($news["is_special"] ?? 0);
+$videoUrl = (string)($news["video_url"] ?? "");
+$sourceUrl = (string)($news["source_url"] ?? "");
+
+$currentImage = (string)($news["image"] ?? "");
+$viewCount = (int)($news["view_count"] ?? 0);
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $postedToken = (string)($_POST["csrf_token"] ?? "");
@@ -76,7 +100,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $title = trim((string)($_POST["title"] ?? ""));
         $headline = trim((string)($_POST["headline"] ?? ""));
         $category_id = (int)($_POST["category_id"] ?? 0);
-        $imageUrl = trim((string)($_POST["image_url"] ?? ""));
         $content = trim((string)($_POST["content"] ?? ""));
         $reporter = trim((string)($_POST["reporter"] ?? ""));
         $status = (string)($_POST["status"] ?? "draft");
@@ -85,6 +108,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $isSpecial = isset($_POST["is_special"]) ? 1 : 0;
         $videoUrl = trim((string)($_POST["video_url"] ?? ""));
         $sourceUrl = trim((string)($_POST["source_url"] ?? ""));
+
+        // নতুন Upload করা ছবির URL
+        $newImageUrl = trim((string)($_POST["image_url"] ?? ""));
+
+        // পুরোনো ছবি Remove করার নির্দেশ
+        $removeImage = isset($_POST["remove_image"]);
 
         if ($title === "") {
             $error = "সংবাদের Title দিন।";
@@ -98,34 +127,34 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $error = "সঠিক News Type নির্বাচন করুন।";
         }
 
-        if ($error === "" && $imageUrl !== "" && !fs_is_blob_url($imageUrl)) {
-            $error = "ছবির URL সঠিক নয়। Vercel Blob থেকে Upload করুন।";
+        if (
+            $error === "" &&
+            $newImageUrl !== "" &&
+            !edit_is_blob_url($newImageUrl)
+        ) {
+            $error = "নতুন ছবির URL সঠিক নয়। Vercel Blob থেকে Upload করুন।";
         }
 
-        if ($error === "" && $newsType === "photo" && $imageUrl === "") {
-            $error = "Photo News-এর জন্য একটি ছবি Upload করুন।";
+        if (
+            $error === "" &&
+            $videoUrl !== "" &&
+            !edit_is_https_url($videoUrl)
+        ) {
+            $error = "Video URL অবশ্যই সঠিক HTTPS URL হতে হবে।";
         }
 
         if (
             $error === "" &&
             $newsType === "video" &&
-            !fs_is_https_url($videoUrl)
+            !edit_is_https_url($videoUrl)
         ) {
             $error = "Video News-এর জন্য সঠিক HTTPS Video URL দিন।";
         }
 
         if (
             $error === "" &&
-            $videoUrl !== "" &&
-            !fs_is_https_url($videoUrl)
-        ) {
-            $error = "Video URL অবশ্যই HTTPS হতে হবে।";
-        }
-
-        if (
-            $error === "" &&
             $sourceUrl !== "" &&
-            !fs_is_https_url($sourceUrl)
+            !edit_is_https_url($sourceUrl)
         ) {
             $error = "Source Link অবশ্যই সঠিক HTTPS URL হতে হবে।";
         }
@@ -138,9 +167,32 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $error = "Source Link সর্বোচ্চ 1000 characters হতে পারবে।";
         }
 
+        // নতুন ছবি, Remove নির্দেশ বা আগের ছবি — কোনটি থাকবে?
+        $imageToSave = $currentImage;
+
+        if ($removeImage) {
+            $imageToSave = "";
+        }
+
+        if ($newImageUrl !== "") {
+            $imageToSave = $newImageUrl;
+        }
+
+        if (
+            $error === "" &&
+            $newsType === "photo" &&
+            $imageToSave === ""
+        ) {
+            $error = "Photo News-এর জন্য একটি ছবি প্রয়োজন।";
+        }
+
+        // Category যাচাই
         if ($error === "") {
             $categoryCheck = $pdo->prepare("
-                SELECT id FROM categories WHERE id = ? LIMIT 1
+                SELECT id
+                FROM categories
+                WHERE id = ?
+                LIMIT 1
             ");
             $categoryCheck->execute([$category_id]);
 
@@ -149,6 +201,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
         }
 
+        // Slug তৈরি এবং duplicate যাচাই
         if ($error === "") {
             $slug = create_slug($title);
 
@@ -160,11 +213,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $counter = 1;
 
             $slugCheck = $pdo->prepare("
-                SELECT id FROM news WHERE slug = ? LIMIT 1
+                SELECT id
+                FROM news
+                WHERE slug = ?
+                  AND id != ?
+                LIMIT 1
             ");
 
             while (true) {
-                $slugCheck->execute([$slug]);
+                $slugCheck->execute([$slug, $newsId]);
 
                 if (!$slugCheck->fetch(PDO::FETCH_ASSOC)) {
                     break;
@@ -173,40 +230,48 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $counter++;
                 $slug = $baseSlug . "-" . $counter;
             }
+        }
 
-            $publishedAt = $status === "published"
-                ? date("Y-m-d H:i:s")
-                : null;
+        // Published date ঠিক রাখা
+        if ($status === "published") {
+            if (!empty($news["published_at"])) {
+                $publishedAt = $news["published_at"];
+            } else {
+                $publishedAt = date("Y-m-d H:i:s");
+            }
+        } else {
+            $publishedAt = null;
+        }
 
+        if ($error === "") {
             try {
-                $insert = $pdo->prepare("
-                    INSERT INTO news (
-                        headline,
-                        title,
-                        slug,
-                        category_id,
-                        image,
-                        video_url,
-                        source_url,
-                        content,
-                        reporter,
-                        status,
-                        view_count,
-                        news_type,
-                        is_special,
-                        published_at
-                    ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        0, ?, ?, ?
-                    )
+                $updateStmt = $pdo->prepare("
+                    UPDATE news
+                    SET
+                        headline = ?,
+                        title = ?,
+                        slug = ?,
+                        category_id = ?,
+                        image = ?,
+                        video_url = ?,
+                        source_url = ?,
+                        content = ?,
+                        reporter = ?,
+                        status = ?,
+                        news_type = ?,
+                        is_special = ?,
+                        published_at = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    LIMIT 1
                 ");
 
-                $insert->execute([
+                $updateStmt->execute([
                     $headline !== "" ? $headline : null,
                     $title,
                     $slug,
                     $category_id,
-                    $imageUrl !== "" ? $imageUrl : null,
+                    $imageToSave !== "" ? $imageToSave : null,
                     $videoUrl !== "" ? $videoUrl : null,
                     $sourceUrl !== "" ? $sourceUrl : null,
                     $content,
@@ -214,31 +279,44 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     $status,
                     $newsType,
                     $isSpecial,
-                    $publishedAt
+                    $publishedAt,
+                    $newsId
                 ]);
 
-                $success = "সংবাদ সফলভাবে Save হয়েছে।";
+                // View Count অপরিবর্তিত থাকবে।
+                $success = "সংবাদ সফলভাবে Update হয়েছে।";
 
-                $title = "";
-                $headline = "";
-                $category_id = 0;
-                $imageUrl = "";
-                $content = "";
-                $reporter = "";
-                $status = "draft";
-                $newsType = "standard";
-                $isSpecial = 0;
-                $videoUrl = "";
-                $sourceUrl = "";
+                // Updated data পুনরায় Load
+                $newsStmt = $pdo->prepare("
+                    SELECT *
+                    FROM news
+                    WHERE id = ?
+                    LIMIT 1
+                ");
+                $newsStmt->execute([$newsId]);
+                $news = $newsStmt->fetch(PDO::FETCH_ASSOC);
+
+                $currentImage = (string)($news["image"] ?? "");
+                $viewCount = (int)($news["view_count"] ?? 0);
 
                 $_SESSION["csrf_token"] = bin2hex(random_bytes(32));
                 $csrfToken = $_SESSION["csrf_token"];
+
             } catch (PDOException $exception) {
-                error_log("Add news error: " . $exception->getMessage());
-                $error = "সংবাদ Save করা যায়নি। Database Error হয়েছে।";
+                error_log("Edit news error: " . $exception->getMessage());
+                $error = "সংবাদ Update করা যায়নি। Database Error হয়েছে।";
             }
         }
     }
+}
+
+// বর্তমান ছবির Display URL
+$currentImageUrl = "";
+
+if ($currentImage !== "") {
+    $currentImageUrl = function_exists("image_url")
+        ? image_url($currentImage)
+        : $currentImage;
 }
 ?>
 <!DOCTYPE html>
@@ -246,7 +324,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>নতুন সংবাদ - <?php echo e(SITE_NAME); ?></title>
+    <title>সংবাদ Edit - <?php echo e(SITE_NAME); ?></title>
+
     <link rel="stylesheet" href="<?php echo e(SITE_URL); ?>/assets/style.css">
 
     <style>
@@ -303,6 +382,19 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         .special-box input { width:auto; margin-top:4px; }
         .special-box strong { color:#92400e; }
         .special-box small { display:block; color:#92400e; margin-top:4px; }
+        .current-image-box {
+            margin-top:12px; padding:14px; border:1px solid #e5e7eb;
+            border-radius:8px; background:#f8fafc;
+        }
+        .current-image {
+            display:block; max-width:340px; max-height:230px;
+            margin:12px 0; border-radius:8px; object-fit:cover;
+        }
+        .remove-image {
+            display:flex !important; align-items:center; gap:9px;
+            color:#b91c1c; font-weight:600;
+        }
+        .remove-image input { width:auto; }
         .image-info {
             margin-top:9px; padding:11px; border-left:3px solid #b30000;
             background:#f8fafc; color:#475569; font-size:13px; line-height:1.6;
@@ -317,6 +409,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             border:1px solid #ddd; border-radius:8px; object-fit:cover;
         }
         .hidden { display:none !important; }
+        .view-count-box {
+            padding:14px; margin-bottom:20px; border:1px solid #dbeafe;
+            border-radius:8px; background:#eff6ff; color:#1e40af;
+        }
+        .view-count-box strong { font-size:20px; }
         .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; }
         .btn {
             display:inline-flex; justify-content:center; align-items:center;
@@ -325,13 +422,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         }
         .btn-primary { background:#b30000; color:#fff; }
         .btn-secondary { background:#1f2937; color:#fff; }
-        .btn:disabled { opacity:.65; cursor:not-allowed; }
+        .btn-view { background:#166534; color:#fff; }
         @media(max-width:700px) {
             .admin-header-inner { flex-direction:column; text-align:center; }
             .admin-user { justify-content:center; }
             .form-row, .type-options { grid-template-columns:1fr; gap:0; }
             .type-options { gap:9px; }
             .news-form-box { padding:18px; }
+            .current-image, .image-preview { max-width:100%; height:auto; }
             .actions { flex-direction:column; }
             .actions .btn { width:100%; box-sizing:border-box; }
         }
@@ -345,7 +443,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             <nav class="admin-user">
                 <span><?php echo e($_SESSION["admin_name"] ?? "Admin"); ?></span>
                 <a href="<?php echo e(SITE_URL); ?>/admin/index.php">Dashboard</a>
-                <a href="<?php echo e(SITE_URL); ?>/admin/news-list.php">সকল সংবাদ</a>
+                <a href="<?php echo e(SITE_URL); ?>/admin/news-list.php">News List</a>
                 <a href="<?php echo e(SITE_URL); ?>/admin/logout.php">Logout</a>
             </nav>
         </div>
@@ -354,8 +452,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     <main class="admin-content">
         <div class="container">
             <div class="admin-title">
-                <h1>নতুন সংবাদ যোগ করুন</h1>
-                <p>সংবাদ, ছবি/ভিডিও, বিশেষ সংবাদ এবং মূল সূত্রের তথ্য যুক্ত করুন।</p>
+                <h1>সংবাদ Edit করুন</h1>
+                <p>সংবাদের তথ্য, ছবি, ভিডিও, Source Link এবং Special News সেটিংস পরিবর্তন করুন।</p>
+            </div>
+
+            <div class="view-count-box">
+                মোট পাঠক দেখেছেন:
+                <strong><?php echo number_format($viewCount); ?></strong>
+                বার
             </div>
 
             <?php if ($error !== ""): ?>
@@ -367,7 +471,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             <?php endif; ?>
 
             <div class="news-form-box">
-                <form method="POST" action="" enctype="multipart/form-data" id="add-news-form">
+                <form method="POST" action="<?php echo e(SITE_URL); ?>/admin/edit-news.php?id=<?php echo (int)$newsId; ?>"
+                      enctype="multipart/form-data" id="add-news-form">
+
                     <input type="hidden" name="csrf_token" value="<?php echo e($csrfToken); ?>">
 
                     <h2 class="section-title">সংবাদের মূল তথ্য</h2>
@@ -396,8 +502,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     <div class="form-group">
                         <label for="headline">Headline</label>
                         <input type="text" id="headline" name="headline"
-                               value="<?php echo e($headline); ?>"
-                               placeholder="সংবাদের সংক্ষিপ্ত Headline">
+                               value="<?php echo e($headline); ?>">
                     </div>
 
                     <h2 class="section-title">News Type</h2>
@@ -420,7 +525,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                                 Photo News
                             </label>
                         </div>
-                        <span class="help">Video News-এর জন্য Video URL এবং Photo News-এর জন্য ছবি প্রয়োজন।</span>
                     </div>
 
                     <div class="form-group">
@@ -429,32 +533,45 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                                 <?php echo $isSpecial ? "checked" : ""; ?>>
                             <span>
                                 <strong>Special News হিসেবে দেখান</strong>
-                                <small>এই সংবাদটি ওয়েবসাইটের Special News অংশে দেখানোর জন্য চিহ্নিত করুন।</small>
+                                <small>এই সংবাদটি Special News অংশে দেখানোর জন্য চিহ্নিত করুন।</small>
                             </span>
                         </label>
                     </div>
 
                     <h2 class="section-title">ছবি ও ভিডিও</h2>
 
+                    <?php if ($currentImageUrl !== ""): ?>
+                        <div class="current-image-box">
+                            <strong>বর্তমান ছবি:</strong>
+                            <img src="<?php echo e($currentImageUrl); ?>"
+                                 class="current-image" alt="Current news image">
+
+                            <label class="remove-image">
+                                <input type="checkbox" name="remove_image" value="1">
+                                বর্তমান ছবি Remove করুন
+                            </label>
+                        </div>
+                    <?php endif; ?>
+
                     <div class="form-group">
-                        <label for="image">সংবাদের ছবি</label>
+                        <label for="image">নতুন ছবি Upload করুন</label>
                         <input type="file" id="image" name="image"
                                accept="image/jpeg,image/png,image/webp"
                                data-blob-upload data-preview="#news-image-preview">
-                        <input type="hidden" id="image_url" name="image_url"
-                               value="<?php echo e($imageUrl); ?>">
+
+                        <input type="hidden" id="image_url" name="image_url" value="">
 
                         <div class="image-info">
-                            JPG, PNG অথবা WebP ছবি। সর্বোচ্চ 40MB। ছবি Vercel Blob-এ Upload হবে।
+                            JPG, PNG অথবা WebP। সর্বোচ্চ 40MB। নতুন ছবি Upload করলে বর্তমান ছবির জায়গায় নতুন ছবি বসবে।
+                            নতুন ছবি না দিলে বর্তমান ছবি অপরিবর্তিত থাকবে।
                         </div>
 
                         <div id="blob-upload-status" class="blob-upload-status" aria-live="polite"></div>
                         <progress id="blob-upload-progress" class="blob-upload-progress hidden"
                                   max="100" value="0"></progress>
 
-                        <img id="news-image-preview"
-                             class="image-preview <?php echo $imageUrl === "" ? "hidden" : ""; ?>"
-                             src="<?php echo e($imageUrl); ?>" alt="Image preview">
+                        <img id="news-image-preview" class="image-preview hidden"
+                             src="" alt="New image preview">
                     </div>
 
                     <div class="form-group">
@@ -462,10 +579,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         <input type="url" id="video_url" name="video_url"
                                value="<?php echo e($videoUrl); ?>"
                                placeholder="https://...">
-                        <span class="help">YouTube বা অন্য HTTPS Video URL দিন। Video News হলে এটি বাধ্যতামূলক।</span>
                     </div>
 
-                    <h2 class="section-title">সংবাদের Content ও Source</h2>
+                    <h2 class="section-title">Content ও Source</h2>
 
                     <div class="form-group">
                         <label for="content">সংবাদের Content *</label>
@@ -476,8 +592,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         <div class="form-group">
                             <label for="reporter">Reporter</label>
                             <input type="text" id="reporter" name="reporter"
-                                   value="<?php echo e($reporter); ?>"
-                                   placeholder="সাংবাদিকের নাম">
+                                   value="<?php echo e($reporter); ?>">
                         </div>
 
                         <div class="form-group">
@@ -485,7 +600,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                             <input type="url" id="source_url" name="source_url"
                                    value="<?php echo e($sourceUrl); ?>"
                                    placeholder="https://original-source.com/news">
-                            <span class="help">সংবাদের মূল সূত্রের HTTPS Link দিন।</span>
                         </div>
                     </div>
 
@@ -499,10 +613,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
                     <div class="actions">
                         <button type="submit" id="save-news-button" class="btn btn-primary">
-                            সংবাদ Save করুন
+                            Update করুন
                         </button>
+
                         <a href="<?php echo e(SITE_URL); ?>/admin/news-list.php"
                            class="btn btn-secondary">News List</a>
+
+                        <?php if (!empty($news["slug"])): ?>
+                            <a href="<?php echo e(SITE_URL); ?>/news/<?php echo rawurlencode((string)$news["slug"]); ?>"
+                               target="_blank" rel="noopener" class="btn btn-view">
+                                সংবাদ দেখুন
+                            </a>
+                        <?php endif; ?>
                     </div>
                 </form>
             </div>
