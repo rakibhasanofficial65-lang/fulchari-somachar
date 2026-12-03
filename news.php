@@ -1,69 +1,183 @@
 <?php
 
+declare(strict_types=1);
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
 require_once __DIR__ . "/config/config.php";
 require_once __DIR__ . "/config/database.php";
 require_once __DIR__ . "/includes/functions.php";
-
-
-// =====================================================
-// TIMEZONE
-// =====================================================
 
 date_default_timezone_set("Asia/Dhaka");
 
 
 // =====================================================
-// GET SLUG
+// HELPERS
 // =====================================================
 
-$slug = trim($_GET["slug"] ?? "");
+function article_e($value): string
+{
+    return htmlspecialchars(
+        (string)$value,
+        ENT_QUOTES,
+        "UTF-8"
+    );
+}
 
 
-// =====================================================
-// FIND NEWS
-// =====================================================
+function article_image_url($image): string
+{
+    $image = trim((string)$image);
 
-$news = null;
+    if ($image === "") {
+        return "";
+    }
 
-if ($slug !== "") {
-    $news = get_news_by_slug($pdo, $slug);
+    // Vercel Blob and other absolute HTTPS image URLs.
+    if (preg_match('#^https?://#i', $image)) {
+        return $image;
+    }
+
+    // Relative legacy uploads.
+    return image_url($image);
+}
+
+
+function article_video_embed_url(string $url): string
+{
+    $url = trim($url);
+
+    if ($url === "") {
+        return "";
+    }
+
+    $parts = parse_url($url);
+
+    if (!$parts || empty($parts["host"])) {
+        return "";
+    }
+
+    $host = strtolower($parts["host"]);
+    $path = $parts["path"] ?? "";
+    $query = [];
+
+    parse_str($parts["query"] ?? "", $query);
+
+    // YouTube standard URL.
+    if (
+        $host === "youtube.com" ||
+        $host === "www.youtube.com" ||
+        $host === "m.youtube.com"
+    ) {
+        if (($query["v"] ?? "") !== "") {
+            return "https://www.youtube-nocookie.com/embed/" .
+                rawurlencode($query["v"]);
+        }
+
+        if (preg_match('#^/embed/([a-zA-Z0-9_-]+)#', $path, $match)) {
+            return "https://www.youtube-nocookie.com/embed/" .
+                rawurlencode($match[1]);
+        }
+
+        if (preg_match('#^/shorts/([a-zA-Z0-9_-]+)#', $path, $match)) {
+            return "https://www.youtube-nocookie.com/embed/" .
+                rawurlencode($match[1]);
+        }
+    }
+
+    // Short YouTube URL.
+    if ($host === "youtu.be") {
+        $videoId = trim($path, "/");
+
+        if ($videoId !== "") {
+            return "https://www.youtube-nocookie.com/embed/" .
+                rawurlencode($videoId);
+        }
+    }
+
+    // Vimeo URL.
+    if (
+        $host === "vimeo.com" ||
+        $host === "www.vimeo.com"
+    ) {
+        if (preg_match('#/([0-9]+)$#', $path, $match)) {
+            return "https://player.vimeo.com/video/" .
+                $match[1];
+        }
+    }
+
+    return "";
 }
 
 
 // =====================================================
-// 404
+// GET ARTICLE
 // =====================================================
 
-if (!$news || ($news["status"] ?? "published") !== "published") {
+$slug = trim((string)($_GET["slug"] ?? ""));
 
+if ($slug === "") {
+    http_response_code(404);
+    $news = null;
+} else {
+    $news = get_news_by_slug($pdo, $slug);
+}
+
+if (!$news) {
     http_response_code(404);
 
-    $pageTitle = "সংবাদ পাওয়া যায়নি - " . SITE_NAME;
-    $pageDescription = "আপনি যে সংবাদটি খুঁজছেন সেটি পাওয়া যায়নি।";
-    $canonicalUrl = site_url("404");
+    $pageTitle = "সংবাদ পাওয়া যায়নি — " . SITE_NAME;
+    $pageDescription = "আপনার খোঁজা সংবাদটি পাওয়া যায়নি।";
+    $canonicalUrl = site_url("/");
     $ogImage = site_url("assets/logo.png");
 
     require_once __DIR__ . "/includes/header.php";
     ?>
 
-    <main class="article-page">
-
-        <div class="not-found-box">
-
-            <h1>সংবাদ পাওয়া যায়নি</h1>
-
-            <p>
-                আপনি যে সংবাদটি খুঁজছেন সেটি পাওয়া যায়নি
-                অথবা সংবাদটি বর্তমানে প্রকাশিত নয়।
-            </p>
-
-            <a href="<?php echo e(site_url()); ?>">
-                হোম পেজে ফিরে যান
-            </a>
-
+    <main class="main-content">
+        <div class="container">
+            <section class="article-not-found">
+                <h1>দুঃখিত! সংবাদটি পাওয়া যায়নি</h1>
+                <p>সংবাদটি সরানো হয়েছে অথবা লিংকটি সঠিক নয়।</p>
+                <a href="<?php echo article_e(site_url("/")); ?>">
+                    হোমপেজে ফিরে যান
+                </a>
+            </section>
         </div>
-
     </main>
+
+    <style>
+        .article-not-found {
+            max-width: 700px;
+            margin: 70px auto;
+            padding: 45px 20px;
+            text-align: center;
+            background: #fff;
+            border: 1px solid #e5e5e5;
+            border-radius: 10px;
+        }
+
+        .article-not-found h1 {
+            font-size: 27px;
+            margin-bottom: 12px;
+        }
+
+        .article-not-found p {
+            color: #666;
+            margin-bottom: 25px;
+        }
+
+        .article-not-found a {
+            display: inline-block;
+            padding: 12px 22px;
+            background: #b30000;
+            color: #fff;
+            border-radius: 5px;
+            text-decoration: none;
+        }
+    </style>
 
     <?php
     require_once __DIR__ . "/includes/footer.php";
@@ -73,329 +187,104 @@ if (!$news || ($news["status"] ?? "published") !== "published") {
 
 // =====================================================
 // INCREMENT VIEW COUNT
+// One count per news item per visitor session.
 // =====================================================
 
-try {
+$newsId = (int)$news["id"];
 
-    $viewStmt = $pdo->prepare("
-        UPDATE news
-        SET view_count = view_count + 1
-        WHERE id = :id
-        AND status = 'published'
-    ");
-
-    $viewStmt->execute([
-        ":id" => (int) $news["id"]
-    ]);
-
-    $countStmt = $pdo->prepare("
-        SELECT view_count
-        FROM news
-        WHERE id = :id
-        LIMIT 1
-    ");
-
-    $countStmt->execute([
-        ":id" => (int) $news["id"]
-    ]);
-
-    $news["view_count"] = (int) $countStmt->fetchColumn();
-
-} catch (Throwable $error) {
-
-    error_log("News view counter error: " . $error->getMessage());
-
-    $news["view_count"] = (int) ($news["view_count"] ?? 0);
+if (empty($_SESSION["viewed_news"])) {
+    $_SESSION["viewed_news"] = [];
 }
+
+if (empty($_SESSION["viewed_news"][$newsId])) {
+
+    try {
+        $viewStmt = $pdo->prepare("
+            UPDATE news
+            SET view_count = view_count + 1
+            WHERE id = ?
+              AND status = 'published'
+            LIMIT 1
+        ");
+
+        $viewStmt->execute([$newsId]);
+
+        $_SESSION["viewed_news"][$newsId] = true;
+
+        $news["view_count"] = (int)($news["view_count"] ?? 0) + 1;
+
+    } catch (PDOException $exception) {
+
+        error_log(
+            "News view count error: " .
+            $exception->getMessage()
+        );
+
+    }
+}
+
+
+// =====================================================
+// ARTICLE DATA
+// =====================================================
+
+$title = (string)($news["title"] ?? "");
+$headline = (string)($news["headline"] ?? "");
+$content = (string)($news["content"] ?? "");
+$reporter = (string)($news["reporter"] ?? "");
+
+$image = article_image_url($news["image"] ?? "");
+
+$videoUrl = trim((string)($news["video_url"] ?? ""));
+$videoEmbedUrl = article_video_embed_url($videoUrl);
+
+$sourceUrl = trim((string)($news["source_url"] ?? ""));
+
+$categoryName = (string)($news["category_name"] ?? "");
+$categorySlug = (string)($news["category_slug"] ?? "");
+
+$publishedAt = (string)($news["published_at"] ?? "");
+
+$viewCount = (int)($news["view_count"] ?? 0);
+
+$newsType = (string)($news["news_type"] ?? "standard");
+$isSpecial = (int)($news["is_special"] ?? 0);
+
+
+// =====================================================
+// SEO
+// =====================================================
+
+$pageTitle = $title . " — " . SITE_NAME;
+
+$pageDescription = $headline !== ""
+    ? mb_substr(strip_tags($headline), 0, 160, "UTF-8")
+    : mb_substr(strip_tags($content), 0, 160, "UTF-8");
+
+$canonicalUrl = news_url($news["slug"]);
+
+$ogImage = $image !== ""
+    ? $image
+    : site_url("assets/logo.png");
 
 
 // =====================================================
 // RELATED NEWS
 // =====================================================
 
-$relatedNews = get_related_news(
-    $pdo,
-    (int) $news["category_id"],
-    (int) $news["id"],
-    6
-);
-
-
-// =====================================================
-// NEWS TYPE
-// =====================================================
-
-$newsType = $news["news_type"] ?? "standard";
-
-$isSpecial = !empty($news["is_special"]);
-
-$isVideoNews = (
-    $newsType === "video" ||
-    !empty($news["video_url"])
-);
-
-$isPhotoNews = ($newsType === "photo");
-
-
-// =====================================================
-// VIDEO URL PROCESSING
-// =====================================================
-
-$videoUrl = trim($news["video_url"] ?? "");
-
-$videoEmbedUrl = "";
-$directVideoUrl = "";
-
-if ($videoUrl !== "") {
-
-    $parsedVideo = parse_url($videoUrl);
-
-    $videoHost = strtolower($parsedVideo["host"] ?? "");
-    $videoPath = $parsedVideo["path"] ?? "";
-
-    // YouTube
-
-    if (
-        $videoHost === "youtube.com" ||
-        $videoHost === "www.youtube.com" ||
-        $videoHost === "m.youtube.com"
-    ) {
-
-        parse_str($parsedVideo["query"] ?? "", $videoQuery);
-
-        $youtubeId = $videoQuery["v"] ?? "";
-
-        if (
-            !$youtubeId &&
-            preg_match(
-                "~/(?:embed|shorts)/([a-zA-Z0-9_-]{6,})~",
-                $videoPath,
-                $matches
-            )
-        ) {
-            $youtubeId = $matches[1];
-        }
-
-        if (
-            $youtubeId &&
-            preg_match("/^[a-zA-Z0-9_-]{6,}$/", $youtubeId)
-        ) {
-            $videoEmbedUrl =
-                "https://www.youtube-nocookie.com/embed/" .
-                $youtubeId;
-        }
-    }
-
-    // YouTube short URL
-
-    elseif ($videoHost === "youtu.be") {
-
-        $youtubeId = trim($videoPath, "/");
-
-        if (preg_match("/^[a-zA-Z0-9_-]{6,}$/", $youtubeId)) {
-
-            $videoEmbedUrl =
-                "https://www.youtube-nocookie.com/embed/" .
-                $youtubeId;
-        }
-    }
-
-    // Vimeo
-
-    elseif (
-        $videoHost === "vimeo.com" ||
-        $videoHost === "www.vimeo.com"
-    ) {
-
-        $vimeoId = trim($videoPath, "/");
-
-        if (preg_match("/^[0-9]+$/", $vimeoId)) {
-
-            $videoEmbedUrl =
-                "https://player.vimeo.com/video/" .
-                $vimeoId;
-        }
-    }
-
-    // Direct MP4 / WebM / OGG
-
-    elseif (
-        in_array(
-            strtolower(pathinfo($videoPath, PATHINFO_EXTENSION)),
-            ["mp4", "webm", "ogg"],
-            true
-        ) &&
-        in_array(
-            strtolower($parsedVideo["scheme"] ?? ""),
-            ["http", "https"],
-            true
-        )
-    ) {
-
-        $directVideoUrl = $videoUrl;
-    }
-}
-
-
-// =====================================================
-// SEO TITLE
-// =====================================================
-
-$rawTitle = trim($news["title"]);
-
-$pageTitle = $rawTitle . " - " . SITE_NAME;
-
-
-// =====================================================
-// SEO DESCRIPTION
-// =====================================================
-
-$descriptionText = trim(
-    strip_tags($news["headline"] ?: $news["content"])
-);
-
-$descriptionText = preg_replace(
-    "/\s+/u",
-    " ",
-    $descriptionText
-);
-
-$pageDescription = mb_substr(
-    $descriptionText,
-    0,
-    160
-);
-
-
-// =====================================================
-// CANONICAL URL
-// =====================================================
-
-$canonicalUrl = news_url($news["slug"]);
-
-
-// =====================================================
-// IMAGE URL
-// =====================================================
-
-$imageUrl = !empty($news["image"])
-    ? image_url($news["image"])
-    : site_url("assets/logo.png");
-
-
-// =====================================================
-// ORIGINAL SOURCE
-// =====================================================
-
-$sourceUrl = trim($news["source_url"] ?? "");
-
-$validSourceUrl = "";
-
-if ($sourceUrl !== "") {
-
-    $sourceParts = parse_url($sourceUrl);
-
-    if (
-        !empty($sourceParts["scheme"]) &&
-        !empty($sourceParts["host"]) &&
-        in_array(
-            strtolower($sourceParts["scheme"]),
-            ["http", "https"],
-            true
-        )
-    ) {
-        $validSourceUrl = $sourceUrl;
-    }
-}
-
-
-// =====================================================
-// DATE
-// =====================================================
-
-$datePublished = "";
-$dateModified = "";
-
-if (!empty($news["published_at"])) {
-
-    $timestamp = strtotime($news["published_at"]);
-
-    if ($timestamp !== false) {
-        $datePublished = date("c", $timestamp);
-    }
-}
-
-if (!empty($news["updated_at"])) {
-
-    $timestamp = strtotime($news["updated_at"]);
-
-    if ($timestamp !== false) {
-        $dateModified = date("c", $timestamp);
-    }
-
-} else {
-
-    $dateModified = $datePublished;
-}
-
-
-// =====================================================
-// NEWSARTICLE STRUCTURED DATA
-// =====================================================
-
-$schemaData = [
-
-    "@context" => "https://schema.org",
-
-    "@type" => "NewsArticle",
-
-    "mainEntityOfPage" => [
-        "@type" => "WebPage",
-        "@id" => $canonicalUrl
-    ],
-
-    "headline" => $rawTitle,
-
-    "description" => $pageDescription,
-
-    "url" => $canonicalUrl,
-
-    "articleSection" => $news["category_name"] ?? "",
-
-    "inLanguage" => "bn-BD",
-
-    "author" => [
-        "@type" => "Person",
-        "name" => !empty($news["reporter"])
-            ? $news["reporter"]
-            : SITE_NAME
-    ],
-
-    "publisher" => [
-
-        "@type" => "Organization",
-
-        "name" => SITE_NAME,
-
-        "url" => site_url(),
-
-        "logo" => [
-            "@type" => "ImageObject",
-            "url" => site_url("assets/logo.png")
-        ]
-
-    ],
-
-    "image" => [$imageUrl]
-
-];
-
-if ($datePublished !== "") {
-    $schemaData["datePublished"] = $datePublished;
-}
-
-if ($dateModified !== "") {
-    $schemaData["dateModified"] = $dateModified;
+$relatedNews = [];
+
+try {
+    $relatedNews = get_related_news(
+        $pdo,
+        (int)($news["category_id"] ?? 0),
+        $newsId
+    );
+} catch (Throwable $exception) {
+    error_log(
+        "Related news error: " .
+        $exception->getMessage()
+    );
 }
 
 
@@ -407,189 +296,430 @@ require_once __DIR__ . "/includes/header.php";
 
 ?>
 
+<main class="main-content">
+
+    <div class="container">
+
+        <div class="article-layout">
+
+            <article class="news-article">
+
+                <!-- ARTICLE HEADER -->
+
+                <header class="article-header">
+
+                    <div class="article-labels">
+
+                        <?php if ($categoryName !== ""): ?>
+
+                            <a
+                                class="article-category"
+                                href="<?php echo article_e(category_url($categorySlug)); ?>"
+                            >
+                                <?php echo article_e($categoryName); ?>
+                            </a>
+
+                        <?php endif; ?>
+
+                        <?php if ($isSpecial): ?>
+                            <span class="article-special-label">
+                                বিশেষ সংবাদ
+                            </span>
+                        <?php endif; ?>
+
+                        <?php if ($newsType === "video"): ?>
+                            <span class="article-video-label">
+                                ভিডিও সংবাদ
+                            </span>
+                        <?php elseif ($newsType === "photo"): ?>
+                            <span class="article-photo-label">
+                                ছবি সংবাদ
+                            </span>
+                        <?php endif; ?>
+
+                    </div>
+
+
+                    <h1 class="article-title">
+                        <?php echo article_e($title); ?>
+                    </h1>
+
+
+                    <?php if ($headline !== ""): ?>
+
+                        <p class="article-headline">
+                            <?php echo article_e($headline); ?>
+                        </p>
+
+                    <?php endif; ?>
+
+
+                    <div class="article-meta">
+
+                        <?php if ($reporter !== ""): ?>
+
+                            <span>
+                                রিপোর্ট: <?php echo article_e($reporter); ?>
+                            </span>
+
+                        <?php else: ?>
+
+                            <span><?php echo article_e(SITE_NAME); ?></span>
+
+                        <?php endif; ?>
+
+
+                        <?php if ($publishedAt !== ""): ?>
+
+                            <span>
+                                <?php echo article_e(format_date_bn($publishedAt)); ?>
+                            </span>
+
+                        <?php endif; ?>
+
+
+                        <span>
+                            <span aria-hidden="true">◉</span>
+                            <?php echo number_format($viewCount); ?> বার পড়া হয়েছে
+                        </span>
+
+                    </div>
+
+                </header>
+
+
+                <!-- VIDEO -->
+
+                <?php if ($newsType === "video" && $videoEmbedUrl !== ""): ?>
+
+                    <div class="article-video-wrapper">
+
+                        <iframe
+                            src="<?php echo article_e($videoEmbedUrl); ?>"
+                            title="<?php echo article_e($title); ?>"
+                            loading="lazy"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            allowfullscreen
+                            referrerpolicy="strict-origin-when-cross-origin"
+                        ></iframe>
+
+                    </div>
+
+                <?php elseif (
+                    $newsType === "video" &&
+                    $videoUrl !== "" &&
+                    preg_match('/\.mp4($|\?)/i', $videoUrl)
+                ): ?>
+
+                    <div class="article-video-wrapper">
+
+                        <video controls preload="metadata">
+                            <source
+                                src="<?php echo article_e($videoUrl); ?>"
+                                type="video/mp4"
+                            >
+                            আপনার ব্রাউজার ভিডিও চালাতে পারছে না।
+                        </video>
+
+                    </div>
+
+                <?php endif; ?>
+
+
+                <!-- FEATURED IMAGE -->
+
+                <?php if ($image !== ""): ?>
+
+                    <figure class="article-featured-image">
+
+                        <img
+                            src="<?php echo article_e($image); ?>"
+                            alt="<?php echo article_e($title); ?>"
+                            loading="eager"
+                            fetchpriority="high"
+                            decoding="async"
+                            onerror="this.closest('figure').style.display='none';"
+                        >
+
+                        <figcaption>
+                            <?php echo article_e($title); ?>
+                        </figcaption>
+
+                    </figure>
+
+                <?php endif; ?>
+
+
+                <!-- ARTICLE CONTENT -->
+
+                <div class="article-content">
+
+                    <?php
+                    // Existing article content is stored as formatted HTML.
+                    // Continue rendering that saved HTML.
+                    echo $content;
+                    ?>
+
+                </div>
+
+
+                <!-- SOURCE LINK -->
+
+                <?php if (
+                    $sourceUrl !== "" &&
+                    filter_var($sourceUrl, FILTER_VALIDATE_URL) &&
+                    strtolower((string)parse_url($sourceUrl, PHP_URL_SCHEME)) === "https"
+                ): ?>
+
+                    <div class="article-source">
+
+                        <strong>সংবাদসূত্র:</strong>
+
+                        <a
+                            href="<?php echo article_e($sourceUrl); ?>"
+                            target="_blank"
+                            rel="noopener noreferrer nofollow"
+                        >
+                            মূল সংবাদটি পড়ুন ↗
+                        </a>
+
+                    </div>
+
+                <?php endif; ?>
+
+
+                <!-- SHARE -->
+
+                <div class="article-share">
+
+                    <strong>সংবাদটি শেয়ার করুন</strong>
+
+                    <div class="article-share-buttons">
+
+                        <a
+                            href="https://www.facebook.com/sharer/sharer.php?u=<?php echo rawurlencode($canonicalUrl); ?>"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            Facebook
+                        </a>
+
+                        <a
+                            href="https://wa.me/?text=<?php echo rawurlencode($title . " " . $canonicalUrl); ?>"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            WhatsApp
+                        </a>
+
+                        <button
+                            type="button"
+                            id="copyArticleLink"
+                            data-url="<?php echo article_e($canonicalUrl); ?>"
+                        >
+                            লিংক কপি
+                        </button>
+
+                    </div>
+
+                    <span
+                        id="copyArticleMessage"
+                        class="copy-article-message"
+                        aria-live="polite"
+                    ></span>
+
+                </div>
+
+            </article>
+
+
+            <!-- RELATED NEWS -->
+
+            <?php if (!empty($relatedNews)): ?>
+
+                <section class="related-news-section">
+
+                    <div class="related-news-heading">
+                        <h2>সম্পর্কিত সংবাদ</h2>
+                    </div>
+
+                    <div class="related-news-grid">
+
+                        <?php foreach ($relatedNews as $related): ?>
+
+                            <?php
+                            $relatedImage = article_image_url(
+                                $related["image"] ?? ""
+                            );
+                            ?>
+
+                            <article class="related-news-card">
+
+                                <a href="<?php echo article_e(news_url($related["slug"])); ?>">
+
+                                    <?php if ($relatedImage !== ""): ?>
+
+                                        <img
+                                            src="<?php echo article_e($relatedImage); ?>"
+                                            alt="<?php echo article_e($related["title"]); ?>"
+                                            loading="lazy"
+                                            decoding="async"
+                                            onerror="this.style.display='none';"
+                                        >
+
+                                    <?php endif; ?>
+
+                                    <h3>
+                                        <?php echo article_e($related["title"]); ?>
+                                    </h3>
+
+                                </a>
+
+                            </article>
+
+                        <?php endforeach; ?>
+
+                    </div>
+
+                </section>
+
+            <?php endif; ?>
+
+        </div>
+
+    </div>
+
+</main>
+
 
 <style>
 
-/* =====================================================
-   ARTICLE PAGE
-===================================================== */
+/* ARTICLE */
 
-.article-page {
-    max-width: 1100px;
-    margin: 30px auto 60px;
-    padding: 0 15px;
+.article-layout {
+    max-width: 1050px;
+    margin: 30px auto 55px;
 }
 
-
-/* BREADCRUMB */
-
-.article-breadcrumb {
-    font-size: 14px;
-    color: #777;
-    margin-bottom: 18px;
+.news-article {
+    background: #fff;
+    padding: 28px;
+    border: 1px solid #e8e8e8;
+    border-radius: 9px;
 }
-
-.article-breadcrumb a {
-    color: #b30000;
-    text-decoration: none;
-}
-
-.article-breadcrumb a:hover {
-    text-decoration: underline;
-}
-
-
-/* NEWS LABELS */
 
 .article-labels {
     display: flex;
     flex-wrap: wrap;
-    gap: 9px;
-    margin-bottom: 15px;
+    gap: 8px;
+    margin-bottom: 16px;
 }
 
 .article-category,
-.special-badge,
-.video-badge,
-.photo-badge {
+.article-special-label,
+.article-video-label,
+.article-photo-label {
     display: inline-block;
-    padding: 6px 14px;
-    border-radius: 4px;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.article-category {
-    background: #b30000;
+    padding: 6px 11px;
     color: #fff;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
 }
 
-.special-badge {
-    background: #171717;
-    color: #ffd166;
+.article-category,
+.article-special-label {
+    background: #b30000;
 }
 
-.video-badge {
-    background: #e8f0ff;
-    color: #174ea6;
+.article-video-label {
+    background: #202020;
 }
 
-.photo-badge {
-    background: #e8f7ed;
-    color: #18743a;
+.article-photo-label {
+    background: #176b2c;
 }
-
-
-/* TITLE */
 
 .article-title {
-    font-family: Georgia, "Noto Serif Bengali", serif;
-    font-size: 42px;
-    line-height: 1.3;
     margin: 0 0 15px;
-    color: #111;
+    color: #171717;
+    font-size: 34px;
+    line-height: 1.55;
     font-weight: 800;
 }
 
-
-/* HEADLINE */
-
 .article-headline {
-    font-size: 21px;
-    line-height: 1.7;
     color: #555;
-    margin: 0 0 20px;
-    font-weight: 500;
+    font-size: 18px;
+    line-height: 1.8;
+    margin: 0 0 18px;
 }
-
-
-/* META */
 
 .article-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 18px;
-    align-items: center;
+    gap: 10px 20px;
+    padding: 13px 0;
     border-top: 1px solid #eee;
     border-bottom: 1px solid #eee;
-    padding: 13px 0;
-    margin-bottom: 25px;
-    color: #666;
-    font-size: 14px;
-}
-
-.article-meta strong {
-    color: #222;
+    color: #777;
+    font-size: 13px;
 }
 
 
-/* MAIN IMAGE */
+/* IMAGE */
 
-.article-image {
-    width: 100%;
-    max-height: 650px;
-    object-fit: cover;
+.article-featured-image {
+    margin: 24px 0;
+}
+
+.article-featured-image img {
     display: block;
-    border-radius: 8px;
-    margin-bottom: 30px;
+    width: 100%;
+    max-height: 600px;
+    object-fit: contain;
+    background: #f5f5f5;
+    border-radius: 7px;
+}
+
+.article-featured-image figcaption {
+    margin-top: 8px;
+    color: #777;
+    font-size: 12px;
+    text-align: center;
 }
 
 
 /* VIDEO */
 
-.article-video {
-    width: 100%;
-    margin-bottom: 30px;
-    overflow: hidden;
-    border-radius: 9px;
-    background: #111;
-}
-
-.article-video iframe {
-    display: block;
+.article-video-wrapper {
+    position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border: 0;
+    margin: 25px 0;
+    overflow: hidden;
+    background: #111;
+    border-radius: 8px;
 }
 
-.article-video video {
+.article-video-wrapper iframe,
+.article-video-wrapper video {
     display: block;
     width: 100%;
-    max-height: 650px;
-    background: #000;
+    height: 100%;
+    border: 0;
+    object-fit: contain;
 }
 
 
-/* SOURCE LINK */
-
-.article-source {
-    margin: 25px 0;
-    padding: 16px 20px;
-    background: #f8f8f8;
-    border-left: 4px solid #b30000;
-    border-radius: 5px;
-    font-size: 15px;
-}
-
-.article-source a {
-    color: #b30000;
-    font-weight: 700;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-}
-
-.article-source a:hover {
-    text-decoration: underline;
-}
-
-
-/* ARTICLE CONTENT */
+/* CONTENT */
 
 .article-content {
-    font-size: 19px;
-    line-height: 2;
     color: #222;
-    overflow-wrap: break-word;
+    font-size: 18px;
+    line-height: 2;
+    overflow-wrap: anywhere;
 }
 
 .article-content p {
@@ -597,229 +727,179 @@ require_once __DIR__ . "/includes/header.php";
 }
 
 .article-content img {
+    display: block;
     max-width: 100%;
     height: auto;
-    display: block;
     margin: 20px auto;
-    border-radius: 5px;
+}
+
+.article-content iframe {
+    max-width: 100%;
 }
 
 .article-content h2,
-.article-content h3,
-.article-content h4 {
-    margin-top: 30px;
-    margin-bottom: 15px;
+.article-content h3 {
+    line-height: 1.6;
+    margin: 25px 0 12px;
 }
 
 
-/* SHARE BOX */
+/* SOURCE */
 
-.share-box {
-    margin-top: 35px;
-    padding: 20px;
+.article-source {
+    margin-top: 28px;
+    padding: 15px 17px;
     background: #f7f7f7;
-    border: 1px solid #e5e5e5;
-    border-radius: 8px;
-}
-
-.share-box h3 {
-    margin: 0 0 15px;
-    font-size: 18px;
-}
-
-.share-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-}
-
-.share-buttons a {
-    display: inline-block;
-    padding: 9px 16px;
-    border-radius: 5px;
-    color: #fff;
-    text-decoration: none;
-    font-size: 14px;
-}
-
-.share-facebook {
-    background: #1877f2;
-}
-
-.share-whatsapp {
-    background: #25d366;
-}
-
-.share-copy {
-    background: #333;
-    cursor: pointer;
-    border: none;
-    color: #fff;
-    padding: 9px 16px;
-    border-radius: 5px;
-    font-size: 14px;
-}
-
-
-/* RELATED NEWS */
-
-.related-section {
-    margin-top: 55px;
-    padding-top: 30px;
-    border-top: 3px solid #111;
-}
-
-.related-section h2 {
-    margin: 0 0 25px;
-    font-size: 28px;
-    border-left: 5px solid #b30000;
-    padding-left: 12px;
-}
-
-.related-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 22px;
-}
-
-.related-card {
-    background: #fff;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    overflow: hidden;
-    transition: transform .2s ease, box-shadow .2s ease;
-}
-
-.related-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 8px 25px rgba(0, 0, 0, .10);
-}
-
-.related-image {
-    width: 100%;
-    height: 190px;
-    object-fit: cover;
-    display: block;
-}
-
-.related-body {
-    padding: 15px;
-}
-
-.related-category {
-    font-size: 12px;
-    color: #b30000;
-    font-weight: bold;
-    margin-bottom: 8px;
-}
-
-.related-title {
-    margin: 0 0 8px;
-    font-size: 18px;
-    line-height: 1.5;
-}
-
-.related-title a {
-    color: #111;
-    text-decoration: none;
-}
-
-.related-title a:hover {
-    color: #b30000;
-}
-
-.related-date {
-    color: #777;
-    font-size: 12px;
-}
-
-
-/* 404 */
-
-.not-found-box {
-    max-width: 700px;
-    margin: 80px auto;
-    padding: 50px 25px;
-    text-align: center;
-    background: #fff;
-    border: 1px solid #ddd;
-    border-radius: 12px;
-}
-
-.not-found-box h1 {
-    margin-bottom: 15px;
-    color: #b30000;
-}
-
-.not-found-box p {
-    color: #666;
+    border-left: 4px solid #b30000;
     line-height: 1.8;
 }
 
-.not-found-box a {
-    display: inline-block;
-    margin-top: 20px;
-    padding: 12px 25px;
-    background: #b30000;
-    color: #fff;
+.article-source a {
+    margin-left: 7px;
+    color: #b30000;
+    font-weight: 700;
     text-decoration: none;
+}
+
+.article-source a:hover {
+    text-decoration: underline;
+}
+
+
+/* SHARE */
+
+.article-share {
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid #eee;
+}
+
+.article-share-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.article-share-buttons a,
+.article-share-buttons button {
+    display: inline-block;
+    padding: 9px 15px;
+    border: 0;
     border-radius: 5px;
+    background: #222;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.article-share-buttons a:first-child {
+    background: #1877f2;
+}
+
+.article-share-buttons a:nth-child(2) {
+    background: #168b48;
+}
+
+.copy-article-message {
+    display: block;
+    margin-top: 9px;
+    color: #168b48;
+    font-size: 13px;
+}
+
+
+/* RELATED */
+
+.related-news-section {
+    margin-top: 35px;
+}
+
+.related-news-heading {
+    margin-bottom: 18px;
+    padding-bottom: 12px;
+    border-bottom: 3px solid #171717;
+}
+
+.related-news-heading h2 {
+    margin: 0;
+    padding-left: 12px;
+    border-left: 5px solid #b30000;
+    font-size: 24px;
+}
+
+.related-news-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 17px;
+}
+
+.related-news-card {
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 7px;
+}
+
+.related-news-card a {
+    color: #171717;
+    text-decoration: none;
+}
+
+.related-news-card img {
+    display: block;
+    width: 100%;
+    height: 150px;
+    object-fit: cover;
+    background: #eee;
+}
+
+.related-news-card h3 {
+    padding: 12px;
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.7;
 }
 
 
 /* MOBILE */
 
-@media (max-width: 768px) {
+@media (max-width: 700px) {
 
-    .article-page {
-        margin-top: 20px;
+    .article-layout {
+        margin: 15px auto 35px;
+    }
+
+    .news-article {
+        padding: 17px;
     }
 
     .article-title {
-        font-size: 30px;
+        font-size: 25px;
     }
 
     .article-headline {
-        font-size: 18px;
-    }
-
-    .article-content {
-        font-size: 17px;
-        line-height: 1.9;
-    }
-
-    .article-image {
-        max-height: 400px;
-    }
-
-    .related-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .related-image {
-        height: 220px;
-    }
-
-}
-
-@media (max-width: 480px) {
-
-    .article-title {
-        font-size: 26px;
-    }
-
-    .article-headline {
-        font-size: 17px;
-    }
-
-    .article-meta {
-        gap: 8px;
-        flex-direction: column;
-        align-items: flex-start;
+        font-size: 16px;
     }
 
     .article-content {
         font-size: 16px;
+        line-height: 1.9;
+    }
+
+    .related-news-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .related-news-card img {
+        height: 110px;
+    }
+
+    .related-news-card h3 {
+        font-size: 13px;
     }
 
 }
@@ -827,447 +907,51 @@ require_once __DIR__ . "/includes/header.php";
 </style>
 
 
-<!-- =====================================================
-     MAIN ARTICLE
-===================================================== -->
+<script>
+document.addEventListener("DOMContentLoaded", function () {
 
-<main class="article-page">
+    const copyButton = document.getElementById("copyArticleLink");
+    const copyMessage = document.getElementById("copyArticleMessage");
 
+    if (!copyButton) {
+        return;
+    }
 
-    <!-- BREADCRUMB -->
+    copyButton.addEventListener("click", async function () {
 
-    <div class="article-breadcrumb">
+        const url = copyButton.dataset.url || window.location.href;
 
-        <a href="<?php echo e(site_url()); ?>">
-            হোম
-        </a>
+        try {
 
-        &nbsp; / &nbsp;
+            await navigator.clipboard.writeText(url);
 
-        <a href="<?php echo e(category_url($news["category_slug"])); ?>">
-            <?php echo e($news["category_name"]); ?>
-        </a>
+            copyMessage.textContent = "লিংক কপি হয়েছে।";
 
-        &nbsp; / &nbsp;
+        } catch (error) {
 
-        সংবাদ
+            const input = document.createElement("textarea");
+            input.value = url;
+            document.body.appendChild(input);
+            input.select();
 
-    </div>
+            const copied = document.execCommand("copy");
 
+            input.remove();
 
-    <!-- NEWS LABELS -->
+            copyMessage.textContent = copied
+                ? "লিংক কপি হয়েছে।"
+                : "লিংক কপি করা যায়নি।";
 
-    <div class="article-labels">
+        }
 
-        <span class="article-category">
-            <?php echo e($news["category_name"]); ?>
-        </span>
+    });
 
-        <?php if ($isSpecial): ?>
-
-            <span class="special-badge">
-                ★ বিশেষ সংবাদ
-            </span>
-
-        <?php endif; ?>
-
-
-        <?php if ($isVideoNews): ?>
-
-            <span class="video-badge">
-                ▶ ভিডিও সংবাদ
-            </span>
-
-        <?php elseif ($isPhotoNews): ?>
-
-            <span class="photo-badge">
-                ▣ ফটো সংবাদ
-            </span>
-
-        <?php endif; ?>
-
-    </div>
-
-
-    <!-- TITLE -->
-
-    <h1 class="article-title">
-        <?php echo e($news["title"]); ?>
-    </h1>
-
-
-    <!-- HEADLINE -->
-
-    <?php if (!empty($news["headline"])): ?>
-
-        <div class="article-headline">
-            <?php echo e($news["headline"]); ?>
-        </div>
-
-    <?php endif; ?>
-
-
-    <!-- META -->
-
-    <div class="article-meta">
-
-        <?php if (!empty($news["reporter"])): ?>
-
-            <span>
-                প্রতিবেদক:
-                <strong><?php echo e($news["reporter"]); ?></strong>
-            </span>
-
-        <?php endif; ?>
-
-
-        <?php if (!empty($news["published_at"])): ?>
-
-            <span>
-                প্রকাশ:
-                <strong>
-                    <?php echo e(format_date_bn($news["published_at"])); ?>
-                </strong>
-            </span>
-
-        <?php endif; ?>
-
-
-        <span>
-            <strong>◉ <?php echo number_format((int) $news["view_count"]); ?></strong>
-            বার পড়া হয়েছে
-        </span>
-
-    </div>
-
-
-    <!-- VIDEO NEWS -->
-
-    <?php if ($isVideoNews && $videoEmbedUrl !== ""): ?>
-
-        <div class="article-video">
-
-            <iframe
-                src="<?php echo e($videoEmbedUrl); ?>"
-                title="<?php echo e($news["title"]); ?>"
-                loading="lazy"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allowfullscreen>
-            </iframe>
-
-        </div>
-
-    <?php elseif ($isVideoNews && $directVideoUrl !== ""): ?>
-
-        <div class="article-video">
-
-            <video controls preload="metadata" playsinline>
-
-                <source
-                    src="<?php echo e($directVideoUrl); ?>"
-                    type="<?php
-                        $extension = strtolower(
-                            pathinfo(parse_url($directVideoUrl, PHP_URL_PATH), PATHINFO_EXTENSION)
-                        );
-
-                        echo $extension === "webm"
-                            ? "video/webm"
-                            : ($extension === "ogg" ? "video/ogg" : "video/mp4");
-                    ?>"
-                >
-
-                আপনার ব্রাউজার ভিডিও চালাতে পারছে না।
-
-            </video>
-
-        </div>
-
-    <?php endif; ?>
-
-
-    <!-- MAIN IMAGE -->
-
-    <?php if (!empty($news["image"])): ?>
-
-        <img
-            src="<?php echo e($imageUrl); ?>"
-            alt="<?php echo e($news["title"]); ?>"
-            class="article-image"
-            fetchpriority="high"
-            decoding="async"
-        >
-
-    <?php endif; ?>
-
-
-    <!-- ARTICLE CONTENT -->
-
-    <article class="article-content">
-
-        <?php
-        /*
-         * Existing article HTML formatting is preserved.
-         * Only trusted/admin-sanitized HTML should be stored here.
-         */
-
-        echo $news["content"];
-        ?>
-
-    </article>
-
-
-    <!-- ORIGINAL SOURCE -->
-
-    <?php if ($validSourceUrl !== ""): ?>
-
-        <div class="article-source">
-
-            <strong>সংবাদের মূল সূত্র:</strong>
-
-            <a
-                href="<?php echo e($validSourceUrl); ?>"
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-            >
-                মূল সংবাদটি দেখুন ↗
-            </a>
-
-        </div>
-
-    <?php endif; ?>
-
-
-    <!-- SOCIAL SHARING -->
-
-    <div class="share-box">
-
-        <h3>সংবাদটি শেয়ার করুন</h3>
-
-        <div class="share-buttons">
-
-            <a
-                class="share-facebook"
-                href="https://www.facebook.com/sharer/sharer.php?u=<?php
-                    echo rawurlencode($canonicalUrl);
-                ?>"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                Facebook
-            </a>
-
-
-            <a
-                class="share-whatsapp"
-                href="https://api.whatsapp.com/send?text=<?php
-                    echo rawurlencode($news["title"] . " " . $canonicalUrl);
-                ?>"
-                target="_blank"
-                rel="noopener noreferrer"
-            >
-                WhatsApp
-            </a>
-
-
-            <button
-                type="button"
-                class="share-copy"
-                onclick="copyNewsLink()"
-            >
-                লিংক কপি
-            </button>
-
-        </div>
-
-    </div>
-
-
-    <!-- RELATED NEWS -->
-
-    <?php if (!empty($relatedNews)): ?>
-
-        <section class="related-section">
-
-            <h2>আরও পড়ুন</h2>
-
-            <div class="related-grid">
-
-                <?php foreach ($relatedNews as $item): ?>
-
-                    <article class="related-card">
-
-                        <?php if (!empty($item["image"])): ?>
-
-                            <a href="<?php echo e(news_url($item["slug"])); ?>">
-
-                                <img
-                                    src="<?php echo e(image_url($item["image"])); ?>"
-                                    alt="<?php echo e($item["title"]); ?>"
-                                    class="related-image"
-                                    loading="lazy"
-                                    decoding="async"
-                                >
-
-                            </a>
-
-                        <?php endif; ?>
-
-
-                        <div class="related-body">
-
-                            <?php if (!empty($item["category_name"])): ?>
-
-                                <div class="related-category">
-                                    <?php echo e($item["category_name"]); ?>
-                                </div>
-
-                            <?php endif; ?>
-
-
-                            <h3 class="related-title">
-
-                                <a href="<?php echo e(news_url($item["slug"])); ?>">
-                                    <?php echo e($item["title"]); ?>
-                                </a>
-
-                            </h3>
-
-
-                            <?php if (!empty($item["published_at"])): ?>
-
-                                <div class="related-date">
-                                    <?php echo e(format_date_bn($item["published_at"])); ?>
-                                </div>
-
-                            <?php endif; ?>
-
-                        </div>
-
-                    </article>
-
-                <?php endforeach; ?>
-
-            </div>
-
-        </section>
-
-    <?php endif; ?>
-
-
-</main>
+});
+</script>
 
 
 <?php
-
-// =====================================================
-// FOOTER
-// =====================================================
 
 require_once __DIR__ . "/includes/footer.php";
 
 ?>
-
-
-<!-- =====================================================
-     COPY LINK SCRIPT
-===================================================== -->
-
-<script>
-
-function copyNewsLink() {
-
-    const url = <?php
-
-        echo json_encode(
-            $canonicalUrl,
-            JSON_UNESCAPED_UNICODE |
-            JSON_UNESCAPED_SLASHES |
-            JSON_HEX_TAG |
-            JSON_HEX_AMP |
-            JSON_HEX_APOS |
-            JSON_HEX_QUOT
-        );
-
-    ?>;
-
-
-    if (navigator.clipboard && window.isSecureContext) {
-
-        navigator.clipboard.writeText(url)
-
-            .then(function () {
-
-                alert("সংবাদের লিংক কপি হয়েছে।");
-
-            })
-
-            .catch(function () {
-
-                fallbackCopy(url);
-
-            });
-
-    } else {
-
-        fallbackCopy(url);
-
-    }
-
-}
-
-
-function fallbackCopy(url) {
-
-    const textarea = document.createElement("textarea");
-
-    textarea.value = url;
-
-    textarea.style.position = "fixed";
-    textarea.style.left = "-9999px";
-
-    document.body.appendChild(textarea);
-
-    textarea.focus();
-    textarea.select();
-
-    try {
-
-        document.execCommand("copy");
-
-        alert("সংবাদের লিংক কপি হয়েছে।");
-
-    } catch (error) {
-
-        alert("লিংক কপি করা যায়নি।");
-
-    }
-
-    textarea.remove();
-
-}
-
-</script>
-
-
-<!-- =====================================================
-     NEWSARTICLE JSON-LD
-===================================================== -->
-
-<script type="application/ld+json">
-
-<?php
-
-echo json_encode(
-    $schemaData,
-    JSON_UNESCAPED_UNICODE |
-    JSON_UNESCAPED_SLASHES |
-    JSON_HEX_TAG |
-    JSON_HEX_AMP |
-    JSON_HEX_APOS |
-    JSON_HEX_QUOT
-);
-
-?>
-
-</script>
