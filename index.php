@@ -117,181 +117,6 @@ try {
 require_once __DIR__ . "/includes/header.php";
 
 
-// =====================================================
-// REUSABLE NEWS CARD
-// =====================================================
-
-$renderNewsCards = function (
-    array $items,
-    string $type = "standard"
-): void {
-
-    if (empty($items)) {
-        echo '<div class="home-empty">এই বিভাগে এখনো কোনো সংবাদ প্রকাশিত হয়নি।</div>';
-        return;
-    }
-
-    echo '<div class="premium-news-grid">';
-
-    foreach ($items as $index => $news):
-
-        $newsUrl = news_url($news["slug"]);
-
-        $image = !empty($news["image"])
-            ? image_url($news["image"])
-            : "";
-
-        $newsType = $news["news_type"] ?? "standard";
-
-        ?>
-
-        <article class="premium-photo-card">
-
-            <div class="photo-card-image">
-
-                <?php if ($image !== ""): ?>
-
-                    <a
-                        href="<?php echo e($newsUrl); ?>"
-                        aria-label="<?php echo e($news["title"]); ?>"
-                    >
-
-                        <img
-                            src="<?php echo e($image); ?>"
-                            alt="<?php echo e($news["title"]); ?>"
-                            loading="<?php echo $index < 2 ? "eager" : "lazy"; ?>"
-                            decoding="async"
-                        >
-
-                    </a>
-
-                <?php else: ?>
-
-                    <div class="photo-card-no-image">
-                        <span><?php echo e(SITE_NAME); ?></span>
-                    </div>
-
-                <?php endif; ?>
-
-
-                <div class="photo-card-logo">
-
-                    <img
-                        src="<?php echo e(site_url("assets/logo.png")); ?>"
-                        alt="<?php echo e(SITE_NAME); ?>"
-                        loading="lazy"
-                        decoding="async"
-                    >
-
-                </div>
-
-
-                <?php if (!empty($news["category_name"])): ?>
-
-                    <a
-                        href="<?php echo e(category_url($news["category_slug"])); ?>"
-                        class="photo-card-category"
-                    >
-                        <?php echo e($news["category_name"]); ?>
-                    </a>
-
-                <?php endif; ?>
-
-
-                <?php if (!empty($news["is_special"])): ?>
-
-                    <span class="news-type-badge special-badge">
-                        বিশেষ সংবাদ
-                    </span>
-
-                <?php elseif ($newsType === "video"): ?>
-
-                    <span class="news-type-badge video-badge">
-                        ▶ ভিডিও
-                    </span>
-
-                <?php elseif ($newsType === "photo"): ?>
-
-                    <span class="news-type-badge photo-badge">
-                        ছবি সংবাদ
-                    </span>
-
-                <?php endif; ?>
-
-            </div>
-
-
-            <div class="photo-card-content">
-
-                <h3 class="photo-card-title">
-
-                    <a href="<?php echo e($newsUrl); ?>">
-                        <?php echo e($news["title"]); ?>
-                    </a>
-
-                </h3>
-
-
-                <?php if (!empty($news["headline"])): ?>
-
-                    <p class="photo-card-headline">
-
-                        <?php echo e(
-                            news_excerpt($news["headline"], 150)
-                        ); ?>
-
-                    </p>
-
-                <?php endif; ?>
-
-
-                <div class="photo-card-meta">
-
-                    <span class="photo-card-reporter">
-
-                        <?php if (!empty($news["reporter"])): ?>
-
-                            রিপোর্ট: <?php echo e($news["reporter"]); ?>
-
-                        <?php else: ?>
-
-                            <?php echo e(SITE_NAME); ?>
-
-                        <?php endif; ?>
-
-                    </span>
-
-
-                    <?php if (!empty($news["published_at"])): ?>
-
-                        <span>
-                            <?php echo e(format_date_bn($news["published_at"])); ?>
-                        </span>
-
-                    <?php endif; ?>
-
-                </div>
-
-
-                <a
-                    href="<?php echo e($newsUrl); ?>"
-                    class="photo-card-read"
-                >
-                    বিস্তারিত পড়ুন →
-
-                </a>
-
-            </div>
-
-        </article>
-
-        <?php
-
-    endforeach;
-
-    echo '</div>';
-};
-
 
 // =====================================================
 // HOMEPAGE
@@ -884,6 +709,181 @@ $renderNewsCards = function (
     </div>
 
 </main>
+// =====================================================
+// REUSABLE NEWS CARD
+// =====================================================
+
+$renderNewsCards = function (
+    array $items,
+    string $type = "standard"
+): void {
+
+    if (empty($items)) {
+        echo '<div class="home-empty">এই বিভাগে এখনো কোনো সংবাদ প্রকাশিত হয়নি।</div>';
+        return;
+    }
+
+    echo '<div class="premium-news-grid">';
+
+    foreach ($items as $index => $news):
+
+        $newsUrl = news_url($news["slug"]);
+
+        $image = !empty($news["image"])
+            ? image_url($news["image"])
+            : "";
+
+        $newsType = $news["news_type"] ?? "standard";
+
+        ?>
+
+        <article class="premium-photo-card">
+
+            <div class="photo-card-image">
+
+                <?php if ($image !== ""): ?>
+
+                    <a
+                        href="<?php echo e($newsUrl); ?>"
+                        aria-label="<?php echo e($news["title"]); ?>"
+                    >
+
+                        <img
+                            src="<?php echo e($image); ?>"
+                            alt="<?php echo e($news["title"]); ?>"
+                            loading="<?php echo $index < 2 ? "eager" : "lazy"; ?>"
+                            decoding="async"
+                        >
+
+                    </a>
+
+                <?php else: ?>
+
+                    <div class="photo-card-no-image">
+                        <span><?php echo e(SITE_NAME); ?></span>
+                    </div>
+
+                <?php endif; ?>
+
+
+                <div class="photo-card-logo">
+
+                    <img
+                        src="<?php echo e(site_url("assets/logo.png")); ?>"
+                        alt="<?php echo e(SITE_NAME); ?>"
+                        loading="lazy"
+                        decoding="async"
+                    >
+
+                </div>
+
+
+                <?php if (!empty($news["category_name"])): ?>
+
+                    <a
+                        href="<?php echo e(category_url($news["category_slug"])); ?>"
+                        class="photo-card-category"
+                    >
+                        <?php echo e($news["category_name"]); ?>
+                    </a>
+
+                <?php endif; ?>
+
+
+                <?php if (!empty($news["is_special"])): ?>
+
+                    <span class="news-type-badge special-badge">
+                        বিশেষ সংবাদ
+                    </span>
+
+                <?php elseif ($newsType === "video"): ?>
+
+                    <span class="news-type-badge video-badge">
+                        ▶ ভিডিও
+                    </span>
+
+                <?php elseif ($newsType === "photo"): ?>
+
+                    <span class="news-type-badge photo-badge">
+                        ছবি সংবাদ
+                    </span>
+
+                <?php endif; ?>
+
+            </div>
+
+
+            <div class="photo-card-content">
+
+                <h3 class="photo-card-title">
+
+                    <a href="<?php echo e($newsUrl); ?>">
+                        <?php echo e($news["title"]); ?>
+                    </a>
+
+                </h3>
+
+
+                <?php if (!empty($news["headline"])): ?>
+
+                    <p class="photo-card-headline">
+
+                        <?php echo e(
+                            news_excerpt($news["headline"], 150)
+                        ); ?>
+
+                    </p>
+
+                <?php endif; ?>
+
+
+                <div class="photo-card-meta">
+
+                    <span class="photo-card-reporter">
+
+                        <?php if (!empty($news["reporter"])): ?>
+
+                            রিপোর্ট: <?php echo e($news["reporter"]); ?>
+
+                        <?php else: ?>
+
+                            <?php echo e(SITE_NAME); ?>
+
+                        <?php endif; ?>
+
+                    </span>
+
+
+                    <?php if (!empty($news["published_at"])): ?>
+
+                        <span>
+                            <?php echo e(format_date_bn($news["published_at"])); ?>
+                        </span>
+
+                    <?php endif; ?>
+
+                </div>
+
+
+                <a
+                    href="<?php echo e($newsUrl); ?>"
+                    class="photo-card-read"
+                >
+                    বিস্তারিত পড়ুন →
+
+                </a>
+
+            </div>
+
+        </article>
+
+        <?php
+
+    endforeach;
+
+    echo '</div>';
+};
+
 
 
 <?php
